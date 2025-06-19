@@ -1,0 +1,1138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Book Editor - Interactive Analysis</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=cache_buster) }}">
+    <script src="{{ url_for('static', filename='image_utils.js', v=cache_buster) }}" type="module" defer></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Fira+Code:wght@400;500&family=Lora:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="{{ url_for('static', filename='flowchart_logic.js', v=cache_buster) }}" type="module" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+    <!-- Optional: For pan/zoom interactivity -->
+    <script src="https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.1/dist/svg-pan-zoom.min.js"></script>
+</head>
+<body class="initial-view" data-is-authenticated="{{ user.is_authenticated|tojson }}">
+
+    <div id="api-key-modal" class="modal-overlay">
+        <div class="modal-content card">
+            <h2 class="card-title">Enter Gemini API Key</h2>
+            <p class="modal-text">Please enter your Google Gemini API Key to proceed. The key will be stored in your browser's local storage for convenience.</p>
+            <div class="form-group">
+                <label for="gemini-api-key-input" class="form-label">Gemini API Key:</label>
+                <input type="password" id="gemini-api-key-input" class="form-input" placeholder="Enter your API Key">
+            </div>
+            <div id="api-key-error" class="error-text" style="display: none;"></div>
+            <button id="save-api-key-button" class="button button-primary">Save and Continue</button>
+        </div>
+    </div>
+
+    <div id="login-prompt-modal" class="modal-overlay">
+        <div class="modal-content card">
+            <h2 class="card-title">Authentication Required</h2>
+            <p class="modal-text">This feature requires an account. Please log in or register to continue.</p>
+            <div class="modal-actions">
+                <a href="/login_page" class="button button-primary">Login</a>
+                <a href="/login_page" class="button button-secondary">Register</a>
+            </div>
+             <button id="close-login-prompt-modal-btn" class="button button-tertiary" style="margin-top: var(--spacing-md);">Close</button>
+        </div>
+    </div>
+
+    <div class="app-container">
+        <header class="app-header">
+            <div class="header-content">
+                <div class="logo-and-title">
+                    <span class="logo-placeholder" aria-hidden="true">📖</span>
+                    <h1>AI Book Editor</h1>
+                </div>
+                <nav class="header-nav">
+                    <a href="#" id="manage-chapters-global-btn" class="nav-link">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="nav-icon"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V6h5.17l2 2H20v10z"/></svg>
+                        <span>Manage Chapters</span>
+                    </a>
+                    <a href="#" id="manage-context-global-btn" class="nav-link">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="nav-icon"><path d="M14 17H4v2h10v-2zm6-8H4v2h16V9zM4 15h16v-2H4v2zM4 5v2h16V5H4z"/></svg>
+                        <span>Manage Context</span>
+                    </a>
+                    <a href="#" id="analyze-voice-global-btn" class="nav-link">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="nav-icon"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm-1.2-9.1c0-.66.54-1.2 1.2-1.2.66 0 1.2.54 1.2 1.2l-.01 6.2c0 .66-.53 1.2-1.19 1.2s-1.2-.54-1.2-1.2V4.9zM17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg>
+                        <span>Analyze Voice</span>
+                    </a>
+                </nav>
+                <div class="header-user-actions">
+                    <div class="account-menu">
+                        <button id="account-btn" class="button account-button">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="nav-icon"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+                            <span>Account</span>
+                        </button>
+                        <div id="account-dropdown" class="account-dropdown-content" style="display: none;">
+                            {% if user.is_authenticated %}
+                                <div class="dropdown-item-text">Welcome, {{ user.username }}</div>
+                                <a href="#" id="manage-api-key-dropdown-btn" class="dropdown-item">Manage API Key</a>
+                                <form id="logout-form" action="/logout" method="POST" style="margin: 0;">
+                                     <button id="logout-btn" type="submit" class="dropdown-item" style="width: 100%; text-align: left;">Logout</button>
+                                </form>
+                            {% else %}
+                                <a href="/login_page" id="login-btn" class="dropdown-item">Login / Register</a>
+                                <a href="#" id="manage-api-key-dropdown-btn" class="dropdown-item">Manage API Key</a>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <p class="subtitle">Your intelligent partner for deep manuscript analysis and voice replication.</p>
+        </header>
+
+        <div id="signup-notification-banner" class="card info-card" style="display: none; margin-bottom: var(--spacing-lg);">
+            <p>Welcome to the AI Book Editor! <a href="/login_page">Create a free account</a> to save your work and access all features.</p>
+            <button id="dismiss-signup-banner" style="background:none; border:none; font-size:1.5rem; cursor:pointer; padding: 0 var(--spacing-sm);">&times;</button>
+        </div>
+
+        <!-- Context Management Modal -->
+        <div id="context-sidebar" class="context-sidebar-container">
+            <div class="context-sidebar-content">
+                <div class="content-header" style="margin-bottom: var(--spacing-lg);">
+                    <h2 class="card-title">Manage Context Snippets</h2>
+                    <button id="close-context-sidebar-btn" class="button button-secondary">&times; Close</button>
+                </div>
+                <div id="context-items-list-container" style="max-height: 60vh; overflow-y: auto;">
+                    <!-- Context items will be populated here by JavaScript -->
+                    <ul id="context-items-list" class="context-items-list-ul"></ul>
+                </div>
+                <div id="no-context-items-message" style="text-align: center; padding: var(--spacing-lg); display: none;">
+                    <p>No context items saved yet. Upload a .txt or .md file, or add snippets from generated content.</p>
+                </div>
+                <div class="context-upload-section" style="margin-top: var(--spacing-md); padding-top: var(--spacing-md); border-top: 1px solid var(--border-secondary);">
+                    <h3 class="pane-title" style="font-size: 1.1rem; margin-bottom: var(--spacing-sm);">Upload New Context File</h3>
+                    <input type="file" id="context-file-upload-input" accept=".txt,.md" style="display: none;">
+                    <div id="context-file-drop-zone" class="file-drop-zone">
+                        <span class="file-input-icon">
+                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></svg>
+                        </span>
+                        <span class="file-input-text">Drop .txt or .md here or click to upload</span>
+                    </div>
+                    <span id="context-upload-filename" style="margin-top: var(--spacing-xs); font-style: italic; display: block; text-align: center;"></span>
+                    <button id="submit-context-file-upload-btn" class="button button-primary" style="margin-top: var(--spacing-sm); display:none; width: 100%;">Upload Selected File</button>
+                    <div id="context-upload-feedback" class="feedback-text" style="margin-top: var(--spacing-xs);"></div>
+                </div>
+
+                <!-- Manual Text Snippet Creation -->
+                <div style="margin-top: var(--spacing-md); padding-top: var(--spacing-md); border-top: 1px solid var(--border-secondary);">
+                    <button id="create-text-snippet-btn" class="button button-secondary">Create Text Snippet</button>
+                </div>
+                
+                <div id="manual-snippet-form-container" class="card sub-panel" style="display: none; margin-top: var(--spacing-md); background-color: var(--bg-tertiary);">
+                    <h4 class="card-title" style="font-size: 1rem; margin-bottom: var(--spacing-sm);">New Text Snippet</h4>
+                    <div class="form-group">
+                        <label for="manual-snippet-name-input" class="form-label">Snippet Name:</label>
+                        <input type="text" id="manual-snippet-name-input" class="form-input" placeholder="Enter a descriptive name...">
+                    </div>
+                    <div class="form-group">
+                        <label for="manual-snippet-content-textarea" class="form-label">Snippet Content:</label>
+                        <textarea id="manual-snippet-content-textarea" class="form-textarea" rows="5" placeholder="Type or paste your context text here..."></textarea>
+                    </div>
+                    <div class="form-group" style="display: flex; gap: var(--spacing-sm);">
+                        <button id="save-manual-snippet-btn" class="button button-primary">Save Snippet</button>
+                        <button type="button" id="cancel-manual-snippet-btn" class="button button-secondary">Cancel</button>
+                    </div>
+                    <div id="manual-snippet-error" class="error-text" style="display:none; margin-top: var(--spacing-xs);"></div>
+                </div>
+            </div>
+        </div>
+        <div id="context-sidebar-backdrop" class="sidebar-backdrop"></div>
+
+        <!-- Context Editor Modal -->
+        <div id="editable-context-fullscreen-modal" class="modal-overlay">
+            <div class="modal-content" style="width: 90vw; height: 90vh; display: flex; flex-direction: column;">
+                <div class="content-header" style="margin-bottom: var(--spacing-md);">
+                    <h2 id="editable-context-modal-title" class="card-title">Edit Context</h2>
+                </div>
+                <textarea id="modal-editable-context-textarea" class="form-textarea" style="flex-grow: 1; resize: none;"></textarea>
+                <div class="form-group" style="display: flex; gap: var(--spacing-sm); margin-top: var(--spacing-md);">
+                    <button id="modal-context-save-and-close-btn" class="button button-primary">Save & Close</button>
+                    <button id="modal-context-cancel-btn" class="button button-secondary">Cancel</button>
+                </div>
+                <div id="modal-context-error" class="error-text" style="display:none; margin-top: var(--spacing-xs);"></div>
+            </div>
+        </div>
+
+        <!-- Chapter Library Sidebar -->
+        <div id="chapter-sidebar" class="context-sidebar-container">
+            <div class="context-sidebar-content">
+                <div class="content-header" style="margin-bottom: var(--spacing-lg);">
+                    <h2 class="card-title">Manage Chapters</h2>
+                    <button id="close-chapter-sidebar-btn" class="button button-secondary">&times; Close</button>
+                </div>
+                <div id="chapter-items-list-container" style="max-height: 70vh; overflow-y: auto;">
+                    <!-- Chapter items will be populated here by JavaScript -->
+                    <ul id="chapter-items-list" class="context-items-list-ul"></ul>
+                </div>
+                <div id="no-chapter-items-message" style="text-align: center; padding: var(--spacing-lg); display: none;">
+                    <p>No chapters saved yet. Save chapters from the 'Generate Story' or 'Contextual Editor' views.</p>
+                </div>
+                <!-- Removed context-upload-section and manual-snippet-form-container -->
+                <div class="sidebar-actions" style="padding-top: var(--spacing-md); margin-top: var(--spacing-md); border-top: 1px solid var(--border-secondary);">
+                   <button id="delete-all-chapters-sidebar-btn" class="button button-danger" style="width: 100%;">Delete All Chapters</button>
+                   <div id="delete-all-chapters-sidebar-feedback" class="feedback-text" style="margin-top: var(--spacing-xs); text-align: center;"></div>
+                </div>
+            </div>
+        </div>
+        <div id="chapter-sidebar-backdrop" class="sidebar-backdrop"></div>
+        <!-- Chapter Editor Modal -->
+        <div id="editable-chapter-fullscreen-modal" class="modal-overlay">
+            <div class="modal-content" style="width: 90vw; height: 90vh; display: flex; flex-direction: column;">
+                <div class="content-header" style="margin-bottom: var(--spacing-md);">
+                    <h2 id="editable-chapter-modal-title" class="card-title">Edit Chapter</h2>
+                </div>
+                <textarea id="modal-editable-chapter-textarea" class="form-textarea" style="flex-grow: 1; resize: none;"></textarea>
+                <div class="form-group" style="display: flex; gap: var(--spacing-sm); margin-top: var(--spacing-md);">
+                    <button id="modal-chapter-save-and-close-btn" class="button button-primary">Save & Close</button>
+                    <button id="modal-chapter-cancel-btn" class="button button-secondary">Cancel</button>
+                </div>
+                <div id="modal-chapter-error" class="error-text" style="display:none; margin-top: var(--spacing-xs);"></div>
+            </div>
+        </div>
+
+        <!-- API Key Management Modal -->
+        <div id="manage-api-key-modal" class="modal-overlay">
+            <div class="modal-content card" style="max-width: 500px;">
+                <div class="content-header" style="margin-bottom: var(--spacing-lg);">
+                    <h2 class="card-title">Manage API Key</h2>
+                    <button id="close-manage-api-key-modal-btn" class="button button-secondary">&times; Close</button>
+                </div>
+                <p class="modal-text">Your API Key is stored in your browser's local storage. You can update or clear it here.</p>
+                <div class="form-group">
+                    <label for="manage-gemini-api-key-input" class="form-label">Current API Key:</label>
+                    <input type="password" id="manage-gemini-api-key-input" class="form-input" placeholder="Enter new API Key or view current">
+                    <button type="button" id="toggle-manage-api-key-visibility-btn" class="button button-secondary" style="margin-top: var(--spacing-xs); font-size: 0.8rem;">Show Key</button>
+                </div>
+                <div id="manage-api-key-feedback" class="feedback-text" style="margin-top: var(--spacing-xs); min-height: 1.2em;"></div>
+                <div class="form-group" style="display: flex; justify-content: space-between; margin-top: var(--spacing-md);">
+                    <button id="update-api-key-btn" class="button button-primary">Update Key</button>
+                    <button id="clear-api-key-btn" class="button button-danger">Clear Key</button>
+                </div>
+            </div>
+        </div>
+
+        <main class="main-content-wrapper">
+
+            <!-- Initial Choice View -->
+            <div id="initial-choice-view" class="initial-choice-container" style="display: none;">
+                <div class="welcome-header">
+                    <h2 class="welcome-title">The Author's Study</h2>
+                    <p class="welcome-subtitle">Select a tool from your desk to begin.</p>
+                </div>
+                <div class="choice-grid">
+                    <!-- Card 1: Generate -->
+                    <div class="choice-card" id="go-to-generate-story-view-button">
+                        <div class="card-icon">
+                            <!-- Feather icon: edit-3 -->
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                        </div>
+                        <h3 class="card-heading">Generate New Story</h3>
+                        <p class="card-description">Brainstorm ideas, draft scenes, or write a first chapter with AI assistance.</p>
+                    </div>
+                    <!-- Card 2: Analyze -->
+                    <div class="choice-card" id="go-to-edit-existing-view-button">
+                        <div class="card-icon">
+                            <!-- Feather icon: search -->
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        </div>
+                        <h3 class="card-heading">Analyze Manuscript</h3>
+                        <p class="card-description">Get AI-powered analysis on plot, characters, themes, and more from your text.</p>
+                    </div>
+                    <!-- Card 3: Edit -->
+                    <div class="choice-card" id="go-to-contextual-editor-view-button">
+                        <div class="card-icon">
+                            <!-- Feather icon: tool -->
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>
+                        </div>
+                        <h3 class="card-heading">Contextual Editor</h3>
+                        <p class="card-description">Upload a chapter and use saved context for intelligent, AI-assisted revisions.</p>
+                    </div>
+                    <!-- Card 4: Chat -->
+                    <div class="choice-card" id="go-to-chat-with-document-view-button">
+                        <div class="card-icon">
+                            <!-- Feather icon: message-square -->
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                        </div>
+                        <h3 class="card-heading">Chat with Document</h3>
+                        <p class="card-description">Load a document and ask questions or discuss its content with an AI assistant.</p>
+                    </div>
+                    <!-- Card 5: Library -->
+                    <div class="choice-card" id="go-to-view-chapters-section-button">
+                        <div class="card-icon">
+                            <!-- Feather icon: book-open -->
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
+                        </div>
+                        <h3 class="card-heading">Chapter Library</h3>
+                        <p class="card-description">View, manage, and edit all your saved chapters in one place.</p>
+                    </div>
+                    <!-- Card 6: Toolkit -->
+                    <div class="choice-card" id="go-to-toolkit-view-button">
+                        <div class="card-icon">
+                            <!-- Feather icon: briefcase -->
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg>
+                        </div>
+                        <h3 class="card-heading">Author's Toolkit</h3>
+                        <p class="card-description">Access a collection of specialized tools for plot, character, and manuscript development.</p>
+                    </div>
+                </div>
+                <p class="info-text" style="text-align: center; margin-top: var(--spacing-xl); font-size: 0.8rem;">
+                    Ensure you have entered your Gemini API Key (prompted if missing) to enable AI features.
+                </p>
+            </div>
+
+            <!-- Generate Story View -->
+            <div id="generate-story-view" class="generate-story-container card" style="display: none;">
+                <div id="generate-story-view-toggle-header" class="content-header collapsible-header" style="cursor: pointer;">
+                    <h2 class="card-title">
+                        Generate Your Story <span class="toggle-arrow">▼</span>
+                    </h2>
+                    <button id="back-to-initial-choice-from-generate-button" class="button button-secondary">Back to Choices</button>
+                </div>
+                <div id="generate-story-form-collapsible-content">
+                    <form id="generate-story-form">
+                        <div class="form-group">
+                            <label for="story-prompt-input" class="form-label">Your Story Idea / Prompt:</label>
+                            <textarea id="story-prompt-input" name="story_prompt" class="form-textarea" rows="6" placeholder="e.g., A detective in a cyberpunk city investigates a rogue AI..."></textarea>
+                        </div>
+                        <fieldset class="analysis-options-fieldset">
+                            <legend class="fieldset-legend">Generation Options</legend>
+                            <div class="checkbox-group">
+                                <div class="radio-item">
+                                    <input type="radio" name="generation_type" id="gen-snapshot" value="snapshot" checked>
+                                    <label for="gen-snapshot">Generate Snapshot (a short scene or idea)</label>
+                                </div>
+                                <div class="radio-item">
+                                    <input type="radio" name="generation_type" id="gen-first-chapter" value="first_chapter">
+                                    <label for="gen-first-chapter">Generate First Chapter</label>
+                                </div>
+                                <div id="first-chapter-length-slider" style="display: none; padding: var(--spacing-sm) 0;">
+                                    <label for="chapter-length-input" class="form-label">Chapter Length:</label>
+                                    <input type="range" id="chapter-length-input" name="chapter-length-input" min="200" max="2000" value="1000" class="form-range">
+                                    <span id="chapter-length-value">1000 words</span>
+                                </div>
+                                <div class="checkbox-item">
+                                    <input type="checkbox" name="generation_type_custom" id="gen-custom">
+                                    <label for="gen-custom">Custom (use prompt as is for full control)</label>
+                                </div>
+                            </div>
+                        </fieldset>
+                        <div class="form-group" style="display: flex; gap: var(--spacing-md); justify-content: center; align-items: center; border-top: 1px solid var(--border-secondary); padding-top: var(--spacing-md); margin-top: var(--spacing-sm);">
+                            <div class="checkbox-item" style="flex-grow: 1;">
+                                <input type="checkbox" id="attach-context-to-story-prompt" name="attach-context-to-story-prompt">
+                                <label for="attach-context-to-story-prompt">Attach Active Context</label>
+                            </div>
+                            <div class="checkbox-item" style="flex-grow: 1;">
+                                <input type="checkbox" id="attach-chapters-to-story-prompt" name="attach-chapters-to-story-prompt">
+                                <label for="attach-chapters-to-story-prompt">Attach Active Chapters</label>
+                            </div>
+                        </div>
+                        <button type="submit" id="generate-story-button" class="button button-primary">Generate Story</button>
+                        <div class="model-selector-container form-group">
+                            <label for="storyModelSelector" class="form-label">Model:</label>
+                            <select id="storyModelSelector" name="storyModelSelector" class="form-input"></select>
+                        </div>
+                    </form>
+                    <div id="generation-loading-indicator" class="loading-banner" style="display: none; margin-top: var(--spacing-md);">
+                        <div class="spinner"></div>
+                        <div class="loading-banner-text">
+                            <p class="loading-text">Generating your story...</p>
+                            <p class="loading-subtext">This might take a moment.</p>
+                        </div>
+                    </div>
+                    <div id="generation-error-container" class="error-text" style="display: none; margin-top: var(--spacing-md);"></div>
+                </div>
+            </div>
+
+            <!-- View/Edit Generated Story View -->
+            <div id="view-edit-generated-story-view" class="view-edit-story-container card" style="display: none; max-width: 1400px; width: 95%;">
+                 <div class="content-header">
+                    <h2 class="card-title">Review & Edit Generated Story</h2>
+                    <div>
+                        <button id="back-to-initial-choice-from-view-edit-button" class="button button-secondary" style="margin-right: var(--spacing-sm);">Back to Choices</button>
+                        <button id="download-generated-story-button" class="button button-download" style="margin-right: var(--spacing-sm);">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                            Download Text
+                        </button>
+                        <button id="add-story-to-context-btn" class="button button-secondary">⊕ Add to Context</button>
+                        <button id="add-story-to-chapter-library-btn" class="button button-secondary">Save to Chapter Library</button>
+                    </div>
+                </div>
+
+                <div id="story-review-and-output-layout" class="story-review-grid">
+                    <div id="prompt-review-pane" class="prompt-review-pane">
+                        <h3 class="pane-title">Prompt Review</h3>
+                        <div class="form-group">
+                            <label class="form-label">Generation Type:</label>
+                            <p id="review-generation-type"></p>
+                        </div>
+                        <div class="form-group prompt-display-group">
+                            <label class="form-label">Original Prompt:</label>
+                            <div id="review-story-prompt" class="prompt-display-box"></div>
+                        </div>
+                        <div class="form-group review-display-group">
+                            <label class="form-label">AI Review:</label>
+                            <div id="story-review-loading-indicator" style="display: none; font-size: 0.8rem; color: var(--text-secondary); margin-bottom: var(--spacing-xs);">
+                                <div class="spinner" style="width: 16px; height: 16px; border-width: 2px; display: inline-block; vertical-align: middle; margin-right: var(--spacing-xs);"></div>
+                                Generating review...
+                            </div>
+                            <button type="button" class="fullscreen-text-btn" data-target="generated-story-review-content" data-editable-fullscreen="false" title="View Full Screen">
+                                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"></path></svg>
+                            </button>
+                            <div id="generated-story-review-content" class="form-textarea-replacement" aria-placeholder="AI review will appear here..."></div>
+                        </div>
+                    </div>
+                    <div id="generated-story-output-pane" class="story-output-pane">
+                        <div class="form-group">
+                            <div style="display: flex; align-items: center; margin-bottom: var(--spacing-xs);">
+                                <label for="generated-story-display" class="form-label" style="font-weight: 600; margin-bottom: 0; margin-right: var(--spacing-xs);">Generated Story Output:</label>
+                                <button type="button" id="generated-story-edit-fullscreen-btn" class="fullscreen-text-btn" data-editable-fullscreen="false" title="View Generated Story Fullscreen" style="position: relative; top: auto; right: auto; margin-left: 0;">
+                                    <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"></path></svg>
+                                </button>
+                            </div>
+                            <div id="generated-story-display" class="form-textarea-replacement" aria-placeholder="Your generated story will appear here..."></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Story Image Generation Panel (Full Width Bar Below) -->
+                <div id="story-image-generation-panel" class="card sub-panel" style="margin-top: var(--spacing-lg); padding: var(--spacing-md); width: 100%; box-sizing: border-box;">
+                    <h3 id="story-image-panel-toggle-header" class="card-title collapsible-header" style="margin-bottom: var(--spacing-md); cursor: pointer;">
+                        Generate Images for Story <span class="toggle-arrow">▼</span>
+                    </h3>
+                    <div id="story-image-panel-collapsible-content">
+                        <div style="display: flex; flex-wrap: wrap; gap: var(--spacing-md); align-items: flex-start;">
+                            <div style="flex: 1 1 300px; min-width: 250px;"> <!-- Prompting Options Column -->
+                                <div class="form-group">
+                                    <div class="checkbox-item">
+                                        <input type="checkbox" id="use-story-for-image-prompt-chk" name="use-story-for-image-prompt-chk" checked>
+                                        <label for="use-story-for-image-prompt-chk">Use generated story to inspire image(s)</label>
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="story-image-custom-prompt-input" class="form-label">Additional Image Prompt Details:</label>
+                                    <textarea id="story-image-custom-prompt-input" class="form-textarea" rows="2" placeholder="Optional: Add details or specific instructions..."></textarea>
+                                </div>
+                                 <div class="form-group">
+                                    <div class="checkbox-item">
+                                        <input type="checkbox" id="use-context-for-story-image-chk" name="use-context-for-story-image-chk">
+                                        <label for="use-context-for-story-image-chk">Use active context for image prompt</label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div style="flex: 0 1 auto; display: flex; flex-direction: column; gap: var(--spacing-sm); align-items: flex-start;"> <!-- Controls Column -->
+                                <div class="form-group inline-group">
+                                    <label for="story-image-count-input" class="form-label" style="margin-right: var(--spacing-xs);">Number (1-8):</label>
+                                    <input type="number" id="story-image-count-input" class="form-input" min="1" max="8" value="1" style="width: 60px;">
+                                </div>
+                                <button id="generate-story-images-btn" class="button button-primary" style="width: auto;">Generate Images</button>
+                            </div>
+                        </div>
+                        <div id="story-image-generation-loading-indicator" class="loading-banner" style="display: none; margin-top: var(--spacing-md);">
+                            <div class="spinner"></div>
+                            <p class="loading-text">Generating images...</p>
+                        </div>
+                        <div id="story-image-generation-error" class="error-text" style="display:none; margin-top: var(--spacing-md);"></div>
+                        <div id="story-generated-images-display" class="image-display-container" style="margin-top: var(--spacing-lg);">
+                            <!-- Images will be displayed here -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Edit Existing Story View (Original Content) -->
+            <div id="edit-existing-story-view" style="display: none;" class="edit-existing-story-wrapper">
+                <aside class="sidebar">
+                    <button id="back-to-initial-choice-from-edit-button" class="button button-secondary" style="margin-bottom: var(--spacing-lg); width: 100%;">Back to Choices</button>
+                    <div id="config-card" class="card input-card" style="opacity: 0.5; pointer-events: none;">
+                        <h2 class="card-title" style="text-align: center; margin-bottom: var(--spacing-lg);">Upload & Configure Analysis</h2>
+                        <div id="collapsible-config-content"> <!-- This div is restored and should remain visible -->
+                            <form id="analysis-setup-form">
+                                <div class="file-input-area">
+                                    <input type="file" name="file" id="file" style="display: none;" accept=".txt, .md" required>
+                                    <!-- This label is now a div to act as a styled drop zone -->
+                                    <div id="analysis-file-drop-zone" class="file-drop-zone">
+                                        <span class="file-input-icon">
+                                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></svg>
+                                        </span>
+                                        <span class="file-input-text">Drop manuscript file here or click to upload</span>
+                                    </div>
+                                </div>
+                            <div id="file-name-display-container" style="display:none;">
+                                <span class="selected-file-label">Selected:</span>
+                                <span id="file-name-display" class="file-name-display"></span>
+                            </div>
+    
+                            <fieldset class="analysis-options-fieldset">
+                                <legend class="fieldset-legend" style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
+                                    <span>Select Analyses to Perform</span>
+                                    <button type="button" id="toggle-predefined-analyses-btn" class="button button-secondary" style="padding: 2px 6px; font-size: 0.8rem; line-height: 1; margin-left: auto;" aria-expanded="true" aria-controls="predefined-analyses-checkbox-group">
+                                        <span class="toggle-icon" aria-hidden="true">▼</span> Collapse
+                                    </button>
+                                </legend>
+                                <div id="predefined-analyses-checkbox-group" class="checkbox-group" style="display: block;">
+                                    {% for analysis_master_item in analysis_sections_master_list %}
+                                    <div class="checkbox-item">
+                                        <input type="checkbox" name="analysis_types[]" id="analysis-{{ analysis_master_item.id }}" value="{{ analysis_master_item.id }}"
+                                               {% if analysis_master_item.id in submitted_selected_analyses %}checked{% endif %}>
+                                        <label for="analysis-{{ analysis_master_item.id }}">{{ analysis_master_item.title }}</label>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            </fieldset>
+                            
+                            <fieldset class="analysis-options-fieldset" id="custom-analyses-fieldset">
+                                <legend class="fieldset-legend">
+                                    Custom Analyses (Optional)
+                                    <button type="button" id="toggle-custom-analyses-btn" class="button button-secondary button-xs" aria-expanded="true" aria-controls="custom-analyses-content" style="margin-left: auto; padding: 2px 6px; font-size: 0.8rem; line-height: 1;">
+                                        <span class="toggle-icon" aria-hidden="true">▼</span> Collapse
+                                    </button>
+                                </legend>
+                                <div id="custom-analyses-content" style="display: block;">
+                                    <div id="custom-prompts-container">
+                                        <!-- Custom prompt fields will be added here by JavaScript -->
+                                    </div>
+                                    <button type="button" id="add-custom-prompt-btn" class="button button-secondary" style="margin-top: var(--spacing-sm); width: auto;">⊕ Add Custom Analysis</button>
+                                </div>
+                            </fieldset>
+                            <div class="model-selector-container form-group">
+                               <label for="analysisModelSelector" class="form-label">Analysis Model:</label>
+                               <select id="analysisModelSelector" class="form-input"></select>
+                            </div>
+                            <button type="submit" id="start-analysis-button" class="button button-primary">Generate Analyses</button>
+                            </form>
+                        </div>
+                    </div>
+    
+                    <nav id="analysis-nav-container" class="analysis-nav card" style="display: none;">
+                        <div class="analysis-nav-header">
+                            <h3 class="nav-title">Analysis Sections</h3>
+                            <button id="new-analysis-button" class="button button-secondary" style="display: none;">New Analysis</button>
+                        </div>
+                         <div id="current-analyzed-file-display" class="current-file-info" style="display:none; margin-bottom: var(--spacing-md);">
+                            <span class="selected-file-label">File:</span>
+                            <span class="file-name-display"></span>
+                        </div>
+                        <ul id="analysis-list" class="analysis-list"></ul>
+                    </nav>
+                </aside>
+                
+                <section id="content-display-area" class="content-display-area">
+                    <div id="main-loading-indicator" class="loading-banner" style="display: none;">
+                        <div class="spinner"></div>
+                        <div class="loading-banner-text">
+                            <p id="main-loading-text" class="loading-text">Preparing analysis...</p>
+                            <p class="loading-subtext">This may take several minutes.</p>
+                        </div>
+                    </div>
+    
+                    <div id="global-error-container" class="card error-card" style="display: none;">
+                        <h2 class="card-title error-title">Error</h2>
+                        <pre id="global-error-content" class="error-content"></pre>
+                    </div>
+                    <div id="select-prompt-message" class="card select-prompt-card">
+                         <p>Please enter your API Key to begin.</p>
+                    </div>
+                </section>
+            </div> <!-- End of edit-existing-story-view -->
+
+            <!-- Contextual Chapter Editor View -->
+            <div id="contextual-chapter-editor-view" class="contextual-chapter-editor-container card" style="display: none;">
+                <div class="content-header">
+                    <h2 class="card-title">Contextual Chapter Editor</h2>
+                    <div>
+                        <button id="view-fullscreen-comparison-btn" class="button button-secondary" style="margin-right: var(--spacing-sm);">View Full Screen Comparison</button>
+                        <button id="back-to-initial-choice-from-contextual-editor-button" class="button button-secondary">Back to Choices</button>
+                    </div>
+                </div>
+                <div class="editor-layout">
+                    <div class="editor-pane">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-xs);">
+                            <h3 class="pane-title" style="margin-bottom: 0;">Original Chapter</h3>
+                            <button type="button" class="fullscreen-text-btn" data-target="original-chapter-display" data-editable-fullscreen="true" data-title="Original Chapter" title="Edit Original Chapter Fullscreen" style="padding: var(--spacing-xxs);">
+                                <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"></path></svg>
+                            </button>
+                        </div>
+                        <label for="original-chapter-display" class="form-label">Upload Chapter (.txt, .md) or Drag & Drop Below:</label>
+                        <input type="file" id="chapter-upload-input" class="form-input" accept=".txt,.md">
+                        <textarea id="original-chapter-display" class="form-textarea" rows="15" placeholder="Upload, paste, or drag & drop your chapter text here..."></textarea>
+                    </div>
+                    <div class="editor-pane">
+                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-xs);">
+                            <h3 class="pane-title" style="margin-bottom: 0;">Edited Chapter</h3>
+                            <button type="button" class="fullscreen-text-btn" data-target="edited-chapter-display" data-editable-fullscreen="false" data-title="Edited Chapter" title="View Edited Chapter Fullscreen" style="padding: var(--spacing-xxs);">
+                                <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"></path></svg>
+                            </button>
+                        </div>
+                        <div id="edited-chapter-display" class="form-textarea-replacement" style="height: 300px;" aria-placeholder="AI-edited chapter will appear here..."></div>
+                        <div class="form-group" style="margin-top: var(--spacing-md);">
+                             <button id="download-edited-chapter-btn" class="button button-secondary" style="margin-right: var(--spacing-sm);">
+                                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                                 Download Edited Chapter
+                             </button>
+                             <button id="add-edited-chapter-to-context-btn" class="button button-secondary">⊕ Add to Context</button>
+                             <button id="add-edited-chapter-to-library-btn" class="button button-secondary">⊕ Add to Chapter Library</button>
+                       </div>
+                   </div>
+                </div>
+                <div id="edit-rationale-container" class="card sub-panel" style="display: none; margin-top: var(--spacing-lg); grid-column: 1 / -1;">
+                    <h4 class="card-title" style="font-size: 1rem; margin-bottom: var(--spacing-sm);">AI Editor's Rationale</h4>
+                    <button type="button" class="fullscreen-text-btn" data-target="edit-rationale-display" data-editable-fullscreen="false" title="View Full Screen">
+                        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"></path></svg>
+                    </button>
+                    <div id="edit-rationale-display" class="form-textarea-replacement" style="height: 200px; overflow-y: auto; border: 1px solid var(--border-primary); padding: var(--spacing-xs); border-radius: var(--border-radius-sm);" aria-placeholder="Rationale will appear here..."></div>
+                    <div id="rationale-loading-indicator" class="loading-banner" style="display: none; margin-top: var(--spacing-sm); padding: var(--spacing-sm);">
+                        <div class="spinner" style="width: 20px; height: 20px; border-width: 2px;"></div>
+                        <div class="loading-banner-text">
+                             <p class="loading-text" style="font-size: 0.9rem;">Generating rationale...</p>
+                        </div>
+                    </div>
+                    <div id="rationale-error-container" class="error-text" style="display: none; margin-top: var(--spacing-xs);"></div>
+                </div>
+                <div class="form-group" style="margin-top: var(--spacing-lg);">
+                    <label for="chapter-editing-prompt-input" class="form-label">Your Editing Instructions:</label>
+                    <textarea id="chapter-editing-prompt-input" class="form-textarea" rows="5" placeholder="e.g., Make the tone more suspenseful, expand on the character's internal thoughts, ensure consistency with context snippet X..."></textarea>
+                </div>
+                <div class="form-group" style="display: flex; gap: var(--spacing-md); justify-content: center; align-items: center; border-top: 1px solid var(--border-secondary); padding-top: var(--spacing-md); margin-top: var(--spacing-sm);">
+                    <div class="checkbox-item" style="flex-grow: 1;">
+                        <input type="checkbox" id="attach-context-to-edit-prompt" name="attach-context-to-edit-prompt">
+                        <label for="attach-context-to-edit-prompt">Attach Active Context</label>
+                    </div>
+                    <div class="checkbox-item" style="flex-grow: 1;">
+                        <input type="checkbox" id="attach-chapters-to-edit-prompt" name="attach-chapters-to-edit-prompt">
+                        <label for="attach-chapters-to-edit-prompt">Attach Active Chapters</label>
+                    </div>
+                </div>
+                <button id="generate-chapter-edit-btn" class="button button-primary" style="margin-top: var(--spacing-md);">Generate Edit</button>
+                <div class="model-selector-container form-group">
+                    <label for="editModelSelector" class="form-label">Model:</label>
+                    <select id="editModelSelector" class="form-input"></select>
+                </div>
+
+                <div class="form-group checkbox-item" style="margin-top: var(--spacing-md);">
+                    <input type="checkbox" id="toggle-edit-rationale-chk" name="toggle-edit-rationale-chk">
+                    <label for="toggle-edit-rationale-chk">Show AI Editor's Rationale</label>
+                </div>
+
+                <div class="form-group" style="margin-top: var(--spacing-md);">
+                    <label for="percentage-kept-slider" class="form-label">Estimated Percentage of Original to Keep: <span id="percentage-kept-value">75%</span></label>
+                    <input type="range" id="percentage-kept-slider" name="percentage-kept-slider" class="form-range" min="0" max="100" value="75">
+                    <p class="info-text" style="font-size: 0.8rem; margin-top: var(--spacing-xxs);">
+                        This helps the AI understand the desired scope of the edit (e.g., 100% for light copy-editing, 25% for a major rewrite).
+                    </p>
+                </div>
+                <div id="contextual-edit-loading-indicator" class="loading-banner" style="display: none; margin-top: var(--spacing-md);">
+                    <div class="spinner"></div>
+                    <div class="loading-banner-text">
+                        <p class="loading-text">Generating chapter edit...</p>
+                        <p class="loading-subtext">This might take a moment.</p>
+                    </div>
+                </div>
+                <div id="contextual-edit-error-container" class="error-text" style="display: none; margin-top: var(--spacing-md);"></div>
+            </div> <!-- End of contextual-chapter-editor-view -->
+
+            <!-- Chat with Document View -->
+            <div id="chat-with-document-view" class="chat-with-document-container card" style="display: none;">
+                <div class="content-header">
+                    <h2 class="card-title">Chat with Document</h2>
+                    <button id="back-to-initial-choice-from-chat-button" class="button button-secondary">Back to Choices</button>
+                </div>
+
+                <div class="chat-document-setup">
+                    <label for="chat-doc-direct-input" class="form-label">Upload Document (.txt, .md) or Drag & Drop Below:</label>
+                    <input type="file" id="chat-doc-upload-input" class="form-input" accept=".txt,.md">
+                    <textarea id="chat-doc-direct-input" class="form-textarea" rows="5" placeholder="Upload, paste, or drag & drop document text here..."></textarea>
+                    <button id="load-chat-document-btn" class="button button-primary">Load Document</button>
+                </div>
+
+                <div class="chat-main-area">
+                    <div class="chat-document-display-pane">
+                        <h3 class="pane-title">Loaded Document</h3>
+                        <button type="button" class="fullscreen-text-btn" data-target="chat-document-display-area" data-editable-fullscreen="true" title="View Full Screen">
+                            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"></path></svg>
+                        </button>
+                        <textarea id="chat-document-display-area" class="form-textarea" rows="10" placeholder="Document content will appear here once loaded..."></textarea>
+                    </div>
+                    <div id="chat-interface-pane" class="chat-interface-pane">
+                        <div class="chat-pane-header">
+                            <h3 class="pane-title" style="margin-bottom: 0;">Chat</h3>
+                            <button id="toggle-chat-fullscreen-btn" type="button" class="button chat-header-icon-button" title="Toggle Full Screen Chat">
+                                <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"></path></svg>
+                            </button>
+                        </div>
+                        <div id="chat-messages-display" class="chat-messages">
+                            <!-- Chat messages will appear here -->
+                            <button type="button" class="fullscreen-text-btn" data-target="chat-messages-display" title="View Full Screen">
+                                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"></path></svg>
+                            </button>
+                        </div>
+                        <div class="chat-input-area">
+                            <textarea id="chat-user-prompt-input" class="form-textarea" rows="3" placeholder="Ask a question about the document..."></textarea>
+                            <div class="checkbox-item" style="flex-shrink: 0; padding: var(--spacing-xs);">
+                                <input type="checkbox" id="attach-context-to-chat" name="attach-context-to-chat">
+                                <label for="attach-context-to-chat" title="Attach Active Context">📎 Context</label>
+                            </div>
+                            <div class="checkbox-item" style="flex-shrink: 0; padding: var(--spacing-xs);">
+                                <input type="checkbox" id="attach-chapters-to-chat" name="attach-chapters-to-chat">
+                                <label for="attach-chapters-to-chat" title="Attach Active Chapters">📚 Chapters</label>
+                            </div>
+                            <button id="send-chat-message-btn" class="button button-primary">Send</button>
+                            <button id="toggle-chat-image-options-btn" class="button button-secondary" title="Generate Image from Chat" style="margin-left: var(--spacing-sm);">🖼️ Generate Image</button>
+                        </div>
+                        <div id="chat-image-options-panel" class="card sub-panel" style="display: none; margin-bottom: var(--spacing-md);">
+                            <h4 class="card-title" style="font-size: 1rem; margin-bottom: var(--spacing-sm);">Image Generation Options</h4>
+                            <div class="form-group">
+                                <label for="chat-custom-image-prompt-input" class="form-label">Image Prompt:</label>
+                                <textarea id="chat-custom-image-prompt-input" class="form-textarea" rows="2" placeholder="Describe the image. Leave blank to use chat/document context..."></textarea>
+                            </div>
+                            <div class="form-group inline-group">
+                                <label for="chat-image-count-input" class="form-label">Number of images (1-8):</label>
+                                <input type="number" id="chat-image-count-input" class="form-input" min="1" max="8" value="1" style="width: 70px;">
+                            </div>
+                            <div class="form-group">
+                                <div class="checkbox-item">
+                                    <input type="checkbox" id="chat-image-use-context-chk" name="chat-image-use-context-chk">
+                                    <label for="chat-image-use-context-chk">Use active context for image prompt</label>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <div class="checkbox-item">
+                                    <input type="checkbox" id="chat-image-use-document-chk" name="chat-image-use-document-chk" checked>
+                                    <label for="chat-image-use-document-chk">Use loaded document to inform image</label>
+                                </div>
+                            </div>
+                            <button id="submit-chat-image-generation-btn" class="button button-primary">Generate Image(s)</button>
+                            <div id="chat-image-generation-loading-indicator" class="loading-banner" style="display: none; margin-top: var(--spacing-sm);">
+                                <div class="spinner"></div> <p class="loading-text">Generating images...</p>
+                            </div>
+                            <div id="chat-image-generation-error" class="error-text" style="display:none; margin-top: var(--spacing-sm);"></div>
+                        </div>
+                        <div id="chat-generated-images-display" class="image-display-container" style="margin-top: var(--spacing-md);"></div>
+                        <div class="model-selector-container form-group" style="border-top: 1px solid var(--border-secondary); padding-top: var(--spacing-md); margin-top: var(--spacing-md);">
+                           <label for="chatModelSelector" class="form-label" style="margin-right: var(--spacing-xxs);">Model:</label>
+                           <select id="chatModelSelector" class="form-input" style="width: auto; max-width: 300px; display: inline-block;"></select>
+                       </div>
+                         <div id="chat-loading-indicator" class="loading-banner" style="display: none; margin-top: var(--spacing-sm); padding: var(--spacing-sm);">
+                            <div class="spinner" style="width: 20px; height: 20px; border-width: 2px;"></div>
+                            <div class="loading-banner-text">
+                                <p class="loading-text" style="font-size: 0.9rem;">AI is thinking...</p>
+                            </div>
+                        </div>
+                        <div id="chat-error-container" class="error-text" style="display: none; margin-top: var(--spacing-sm);"></div>
+                    </div>
+                </div>
+            </div> <!-- End of chat-with-document-view -->
+
+            <!-- View Chapters Section View -->
+            <div id="view-chapters-section-view" class="view-chapters-container card" style="display: none; max-width: 1400px; width: 95%; margin: var(--spacing-lg) auto;">
+                <div class="content-header">
+                    <h2 class="card-title" style="font-size: 1.8rem;">Your Chapters</h2>
+                    <div> <!-- Wrapper for buttons -->
+                        <input type="file" id="upload-new-chapter-input" accept=".txt,.md" style="display: none;">
+                        <button id="trigger-upload-new-chapter-btn" class="button button-secondary" style="margin-right: var(--spacing-sm);">Upload New Chapter</button>
+                        <button id="upload-and-split-book-btn" class="button button-secondary" style="margin-right: var(--spacing-sm);">Upload & Split Book</button>
+                        <button id="delete-all-chapters-section-btn" class="button button-danger" style="margin-right: var(--spacing-sm);">Delete All Chapters</button>
+                        <button id="back-to-initial-choice-from-view-chapters-button" class="button button-secondary">Back to Choices</button>
+                    </div>
+                </div>
+                <div id="delete-all-chapters-section-feedback" class="feedback-text" style="margin-bottom: var(--spacing-md); text-align: center;"></div>
+                <div id="upload-chapter-feedback" class="feedback-text" style="margin-bottom: var(--spacing-md); display: none;"></div>
+                <div id="chapters-list-container" class="chapters-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--spacing-lg); margin-top: var(--spacing-md);">
+                    <!-- Chapter cards will be dynamically populated here by JavaScript -->
+                    <!--
+                    Example Chapter Card Structure (for reference, will be JS template):
+                    <div class="chapter-card card sub-panel" data-chapter-id="[chapter_id]">
+                        <h3 class="chapter-title card-title" style="font-size: 1.2rem; margin-bottom: var(--spacing-xs);">Chapter Title</h3>
+                        <p class="chapter-preview" style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: var(--spacing-sm); min-height: 40px; max-height: 80px; overflow: hidden; text-overflow: ellipsis;">A short preview of the chapter content...</p>
+                        <div class="chapter-summary-embed card" style="display:none; margin-top: var(--spacing-sm); padding: var(--spacing-sm); background-color: var(--bg-tertiary);">
+                            <h4 style="font-size: 1rem; margin-bottom: var(--spacing-xs);">Summary</h4>
+                            <p class="summary-text" style="font-size: 0.85rem;">Detailed summary text goes here...</p>
+                        </div>
+                        <div class="chapter-actions" style="margin-top: var(--spacing-md); display: flex; gap: var(--spacing-sm); justify-content: flex-end;">
+                            <button class="button button-secondary view-summary-btn">Toggle Summary</button>
+                            <button class="button button-primary edit-chapter-btn">Edit Chapter</button>
+                        </div>
+                    </div>
+                    -->
+                </div>
+                <div id="no-chapters-in-section-message" style="text-align: center; padding: var(--spacing-xl); display: none;">
+                    <p style="font-size: 1.1rem; color: var(--text-secondary);">No chapters found. You can add chapters via the "Generate Story" or "Contextual Editor" views and save them to the library.</p>
+                </div>
+                <div id="book-splitting-modal" class="modal-overlay">
+                    <div class="modal-content card" style="max-width: 600px;">
+                        <h2 class="card-title">Upload & Split Book</h2>
+                        <p class="info-text" style="margin-bottom: var(--spacing-lg);">
+                            Upload a full manuscript (.txt, .md) and the system will attempt to automatically split it into chapters.
+                        </p>
+                        <input type="file" name="book_file_for_splitting" id="book-file-for-splitting-input" style="display: none;" accept=".txt, .md">
+                        <div id="book-splitting-file-drop-zone" class="file-drop-zone" style="margin-bottom: var(--spacing-md);">
+                            <span class="file-input-text">Drop your book file here or click to upload</span>
+                        </div>
+                        <div id="book-splitting-file-name-display-container" style="display:none; margin-bottom: var(--spacing-md); text-align: center;">
+                            Selected: <span id="book-splitting-file-name-display" style="font-weight: 600;"></span>
+                        </div>
+                        <button id="process-book-splitting-button" class="button button-primary" disabled>Process Book</button>
+                        <div id="book-splitting-loading-indicator" class="loading-banner" style="display: none; margin-top: var(--spacing-md);">
+                            <div class="spinner"></div>
+                            <p class="loading-text">Processing book...</p>
+                        </div>
+                        <div id="book-splitting-progress-bar-container" class="progress-bar-container" style="display: none; margin-top: var(--spacing-md);">
+                            <div id="book-splitting-progress-bar" class="progress-bar"></div>
+                        </div>
+                        <div id="book-splitting-feedback" class="feedback-text" style="margin-top: var(--spacing-md);"></div>
+                        <button id="close-book-splitting-modal-btn" class="button button-secondary" style="margin-top: var(--spacing-md);">Close</button>
+                    </div>
+                </div>
+            </div>
+            <!-- End of View Chapters Section View -->
+
+            <!-- Toolkit View -->
+            <div id="toolkit-view" class="toolkit-container card" style="display: none; max-width: 1400px; width: 95%; margin: var(--spacing-lg) auto;">
+                <div class="content-header">
+                    <h2 class="card-title" style="font-size: 1.8rem;">Author's Toolkit</h2>
+                    <div> <!-- Wrapper for buttons -->
+                        <button id="back-to-initial-choice-from-toolkit-button" class="button button-secondary">Back to Choices</button>
+                    </div>
+                </div>
+                <div class="toolkit-grid">
+                    <!-- Plot and Pacing Card -->
+                    <div class="toolkit-card">
+                        <div class="toolkit-card-header">
+                            <div class="toolkit-card-icon">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>
+                            </div>
+                            <h3 class="toolkit-card-title">Plot & Pacing</h3>
+                        </div>
+                        <p class="toolkit-card-description">Visualize your story's structure, character arcs, and key plot points with an interactive flowchart.</p>
+                        <div class="toolkit-card-tools">
+                            <button class="button button-secondary button-sm" id="go-to-flowchart-tool-button">Generate Flowchart</button>
+                        </div>
+                    </div>
+                
+                    <!-- Character Deep Dive Card -->
+                    <div class="toolkit-card" id="go-to-character-deep-dive-tool-button">
+                        <div class="toolkit-card-header">
+                            <div class="toolkit-card-icon">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                            </div>
+                            <h3 class="toolkit-card-title">Character Deep Dive</h3>
+                        </div>
+                        <p class="toolkit-card-description">Get an in-depth analysis of a character's motivations, conflicts, and development arc.</p>
+                        <div class="toolkit-card-tools">
+                            <button class="button button-secondary button-sm">Analyze Characters</button>
+                        </div>
+                    </div>
+                
+                    <!-- Generate Playlist Card -->
+                    <div class="toolkit-card" id="go-to-playlist-tool-button">
+                        <div class="toolkit-card-header">
+                            <div class="toolkit-card-icon">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
+                            </div>
+                            <h3 class="toolkit-card-title">Generate Playlist</h3>
+                        </div>
+                        <p class="toolkit-card-description">Create a custom music playlist and album art that reflects the mood and tone of your story or a specific scene.</p>
+                        <div class="toolkit-card-tools">
+                             <button class="button button-secondary button-sm">Create Playlist</button>
+                        </div>
+                    </div>
+                
+                    <!-- Mood Board Card -->
+                    <div class="toolkit-card placeholder">
+                        <div class="toolkit-card-header">
+                            <div class="toolkit-card-icon">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="9" y1="21" x2="9" y2="9"></line></svg>
+                            </div>
+                            <h3 class="toolkit-card-title">Mood Board</h3>
+                        </div>
+                        <p class="toolkit-card-description">Generate a visual mood board with AI-selected images to capture the aesthetic of your world.</p>
+                        <div class="toolkit-card-tools">
+                            <span class="coming-soon-tag">Coming Soon</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- End of Toolkit View -->
+
+           <!-- Character Deep Dive View -->
+           <div id="character-deep-dive-view" class="character-deep-dive-container card" style="display: none;">
+               <div class="content-header">
+                   <h2 class="card-title">Character Deep Dive</h2>
+                   <div>
+                       <button id="cdd-analyze-new-text-btn" class="button button-secondary" style="display: none; margin-right: var(--spacing-sm);">Analyze Another Text</button>
+                       <button id="back-to-toolkit-from-deep-dive-button" class="button button-secondary">Back to Toolkit</button>
+                   </div>
+               </div>
+
+               <!-- Step 1: Upload -->
+               <div id="cdd-upload-step">
+                   <h3 class="step-title" style="font-size: 1.5rem; margin-bottom: var(--spacing-sm);">Step 1: Upload Your Text</h3>
+                   <p class="step-description" style="max-width: 80ch; margin-bottom: var(--spacing-lg);">Upload a book, chapter, or any text file (.txt, .md) to identify characters. You can also drag and drop files from the Chapter or Context managers.</p>
+                   <div class="file-input-area">
+                       <input type="file" id="cdd-file-upload-input" style="display: none;" accept=".txt, .md">
+                       <div id="cdd-file-drop-zone" class="file-drop-zone">
+                           <span class="file-input-icon">
+                               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></svg>
+                           </span>
+                           <span class="file-input-text">Drop your text file here or click to upload</span>
+                       </div>
+                   </div>
+                   <div id="cdd-file-name-display-container" style="display:none; margin-top: var(--spacing-md);">
+                       <span class="selected-file-label">Selected:</span>
+                       <span id="cdd-file-name-display" class="file-name-display"></span>
+                   </div>
+                   <button id="cdd-confirm-upload-btn" class="button button-primary" style="margin-top: var(--spacing-md); display: none;">Confirm and Analyze Characters</button>
+                   <div id="cdd-upload-error" class="error-text" style="display:none; margin-top: var(--spacing-xs);"></div>
+               </div>
+
+               <!-- Step 2: Character List -->
+               <div id="cdd-character-list-step" style="display: none;">
+                   <div id="cdd-loading-indicator" class="loading-banner" style="display: none; margin-top: var(--spacing-md);">
+                       <div class="spinner"></div>
+                       <div class="loading-banner-text">
+                           <p class="loading-text">Analyzing text and identifying characters...</p>
+                           <p class="loading-subtext">This might take a moment.</p>
+                       </div>
+                   </div>
+                   <h3 class="step-title" style="font-size: 1.5rem; margin-bottom: var(--spacing-sm);">Identified Characters</h3>
+                   <p class="step-description" style="max-width: 80ch; margin-bottom: var(--spacing-lg);">Click on a character to begin a deep dive analysis.</p>
+                   <div id="cdd-characters-container" class="characters-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--spacing-lg);">
+                       <!-- Character boxes will be populated here -->
+                   </div>
+                   <div class="cdd-step-actions" style="margin-top: var(--spacing-lg);">
+                       <!-- Button moved to header -->
+                   </div>
+               </div>
+               
+               <!-- Step 3: Analysis Display -->
+               <div id="cdd-analysis-step" style="display: none;">
+                   <div class="model-selector-container form-group" style="margin-bottom: var(--spacing-lg);">
+                       <label for="cddModelSelector" class="form-label">Analysis & Chat Model:</label>
+                       <select id="cddModelSelector" class="form-input"></select>
+                   </div>
+                   <div id="cdd-analysis-content-container">
+                       <!-- Analysis content will be dynamically inserted here by JS -->
+                   </div>
+                   <div id="cdd-chat-container" class="cdd-chat-panel card">
+                       <div class="cdd-chat-header">
+                           <div id="cdd-chat-avatar-container">
+                               <!-- Avatar will be generated here -->
+                           </div>
+                           <h3 id="cdd-chat-character-name" class="cdd-chat-title">Chat with Character</h3>
+                       </div>
+                       <div id="cdd-chat-messages" class="cdd-chat-messages">
+                           <!-- Chat messages will be populated here -->
+                       </div>
+                       <div id="cdd-chat-loading-indicator" class="loading-banner" style="display: none;">
+                           <div class="spinner"></div>
+                           <p class="loading-text">Character is thinking...</p>
+                       </div>
+                       <div class="cdd-chat-input-area">
+                           <textarea id="cdd-chat-input" class="form-textarea" rows="2" placeholder="Start the conversation..."></textarea>
+                           <button id="cdd-send-chat-btn" class="button button-primary">Send</button>
+                       </div>
+                   </div>
+               </div>
+
+           </div>
+           <!-- End of Character Deep Dive View -->
+
+     </main>
+
+            <!-- Author Style Analysis Modal -->
+            <div id="style-analysis-modal" class="modal-overlay">
+                <div class="modal-content" style="width: 90vw; max-width: 1200px; height: 90vh; display: flex; flex-direction: column;">
+                    <div class="content-header" style="margin-bottom: var(--spacing-md);">
+                        <h2 class="card-title">Author Voice & Style Analysis</h2>
+                        <button id="close-style-analysis-modal-btn" class="button button-secondary">&times; Close</button>
+                    </div>
+                    <div class="style-analysis-main-layout">
+                        <div class="style-analysis-input-pane">
+                            <div class="form-group">
+                                <label for="style-analysis-input" class="form-label">Text for Analysis</label>
+                                <p class="info-text" style="font-size: 0.9rem; margin-bottom: var(--spacing-sm);">
+                                    Paste text, upload a file (.txt, .md), or drag & drop content here. For best results, use at least 2,000 words.
+                                </p>
+                                <div class="token-warning" style="font-size: 0.8rem; color: var(--error-primary); margin-bottom: var(--spacing-sm);">
+                                    <strong>Warning:</strong> This is a powerful but token-intensive analysis. It may incur higher costs.
+                                </div>
+                                <input type="file" id="style-analysis-file-input" accept=".txt,.md" style="display: none;">
+                                <div id="style-analysis-file-drop-zone" class="file-drop-zone" data-target-textarea="style-analysis-input">
+                                    <span class="file-input-icon">
+                                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></svg>
+                                    </span>
+                                    <span class="file-input-text">Drop file or drag Chapter/Context item here</span>
+                                </div>
+                                <textarea id="style-analysis-input" class="form-textarea" rows="15" placeholder="Paste the author's text here..."></textarea>
+                            </div>
+                            <button id="start-style-analysis-btn" class="button button-primary">Analyze Style</button>
+                        </div>
+                        <div id="style-analysis-output-pane" style="display: none;">
+                            <div id="style-analysis-results-container" class="style-analysis-results-pane">
+                                <!-- Results will be rendered here by styleManager.js -->
+                                <div class="placeholder-text">Analysis results will appear here.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+
+        <!-- Playlist Generation Modal -->
+        <div id="playlist-generation-modal" class="modal-overlay">
+            <div class="modal-content">
+                <div class="content-header" style="margin-bottom: var(--spacing-md);">
+                    <h2 class="card-title">Generate Thematic Playlist</h2>
+                    <button id="close-playlist-modal-btn" class="button button-secondary">&times; Close</button>
+                </div>
+                <div class="playlist-modal-layout">
+                    <div class="playlist-input-pane">
+                        <div class="form-group">
+                            <label for="playlist-text-input" class="form-label">Text for Playlist Inspiration</label>
+                            <p class="info-text" style="font-size: 0.9rem; margin-bottom: var(--spacing-sm);">
+                                Paste text, upload a file (.txt, .md), or drag & drop content here. The AI will analyze this text to create a playlist.
+                            </p>
+                            <input type="file" id="playlist-file-input" accept=".txt,.md" style="display: none;">
+                            <div id="playlist-file-drop-zone" class="file-drop-zone" data-target-textarea="playlist-text-input">
+                                <span class="file-input-icon">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z"/></svg>
+                                </span>
+                                <span class="file-input-text">Drop file or drag Chapter/Context item here</span>
+                            </div>
+                            <textarea id="playlist-text-input" class="form-textarea" rows="10" placeholder="Paste your chapter, story, or scene here..."></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label for="playlist-user-prompt" class="form-label">Guiding Prompt (Optional)</label>
+                            <p class="info-text" style="font-size: 0.9rem; margin-bottom: var(--spacing-sm);">
+                                Guide the AI's mood selection. E.g., "focus on the melancholic and hopeful moments," or "create an epic, battle-ready soundtrack."
+                            </p>
+                            <textarea id="playlist-user-prompt" class="form-textarea" rows="3" placeholder="Guide the playlist's mood..."></textarea>
+                        </div>
+                        <div class="form-group playlist-options-container" style="border-top: 1px solid var(--border-secondary); padding-top: var(--spacing-md); margin-top: var(--spacing-sm);">
+                            <div class="checkbox-item">
+                                <input type="checkbox" id="playlist-attach-context-chk" name="playlist-attach-context-chk">
+                                <label for="playlist-attach-context-chk">Attach Active Context</label>
+                            </div>
+                            <div class="checkbox-item">
+                                <input type="checkbox" id="playlist-attach-chapters-chk" name="playlist-attach-chapters-chk">
+                                <label for="playlist-attach-chapters-chk">Attach Active Chapters</label>
+                            </div>
+                            <div class="checkbox-item">
+                                <input type="checkbox" id="playlist-generate-cover-chk" name="playlist-generate-cover-chk" checked>
+                                <label for="playlist-generate-cover-chk">Generate AI Album Cover</label>
+                            </div>
+                        </div>
+                        <div class="model-selector-container form-group">
+                            <label for="playlistModelSelector" class="form-label">Model:</label>
+                            <select id="playlistModelSelector" class="form-input"></select>
+                        </div>
+                        <div class="form-group">
+                            <button id="submit-playlist-generation-btn" class="button button-primary">Generate Spotify Playlist</button>
+                        </div>
+                    </div>
+                    <div id="playlist-output-pane" class="playlist-output-pane">
+                        <div id="playlist-results-container" class="playlist-results-pane">
+                            <div class="placeholder-text">Playlist and album art will appear here.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Fullscreen Comparison Modal -->
+        <div id="comparison-fullscreen-modal" class="modal-overlay">
+            <div class="modal-content" id="comparison-modal-content">
+                 <div class="content-header">
+                    <h2 id="comparison-modal-title" class="card-title">Full Screen Comparison</h2>
+                    <button id="close-comparison-modal-btn" class="button button-secondary">&times; Close</button>
+                </div>
+                <div class="comparison-grid">
+                    <div class="comparison-panel">
+                        <h3>Original Chapter</h3>
+                        <pre id="comparison-original-text"></pre>
+                    </div>
+                    <div class="comparison-panel">
+                        <h3>Edited Chapter</h3>
+                        <pre id="comparison-edited-text"></pre>
+                    </div>
+                </div>
+                <div class="rationale-panel card">
+                     <h3 class="card-title collapsible-header" style="cursor: pointer; font-size: 1.2rem; margin-bottom: var(--spacing-sm);">
+                        AI Editor's Rationale <span class="toggle-arrow">▼</span>
+                     </h3>
+                     <pre id="comparison-rationale-text"></pre>
+                </div>
+            </div>
+        </div>
+
+        <footer class="app-footer">
+            <p>Powered by Gemini API & Flask. Interface v3.3</p>
+        </footer>
+    </div>
+    <script src="{{ url_for('static', filename='main.js', v=cache_buster) }}" type="module"></script>
+    <script src="{{ url_for('static', filename='styleManager.js', v=cache_buster) }}" type="module"></script>
+    <script src="{{ url_for('static', filename='characterDeepDive.js', v=cache_buster) }}" type="module"></script>
+    <script id="analysis-master-list-data" type="application/json">
+        {{ analysis_sections_master_list|tojson|safe }}
+    </script>
+
+    <!-- Editable Fullscreen Text Modal -->
+    <div id="editable-text-fullscreen-modal" class="modal-overlay" style="display: none;">
+        <div class="modal-content" style="display: flex; flex-direction: column; width: 90vw; height: 90vh; max-width: 1400px;">
+            <h2 id="modal-editable-title" class="card-title" style="flex-shrink: 0;">Edit Content</h2>
+            <textarea id="modal-editable-textarea" class="form-textarea" style="flex-grow: 1; resize: none;"></textarea>
+            <div style="margin-top: var(--spacing-md); flex-shrink: 0; display: flex; justify-content: flex-end;">
+                <button id="modal-save-and-close-btn" class="button button-primary">Save and Close</button>
+            </div>
+        </div>
+    </div>
+<!-- Chapter Content Editor Modal -->
+    <div id="chapter-editor-fullscreen-modal" class="modal-overlay">
+        <div class="modal-content" style="display: flex; flex-direction: column; width: 90vw; height: 90vh; max-width: 1400px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spacing-md); flex-shrink: 0;">
+                <h2 id="chapter-editor-modal-title" class="card-title" style="margin-bottom: 0;">Edit Chapter Content</h2>
+                <button id="close-chapter-editor-modal-btn" class="button button-secondary">&times; Close</button>
+            </div>
+            <textarea id="modal-chapter-content-textarea" class="form-textarea" style="flex-grow: 1; resize: none; font-family: var(--font-monospace); font-size: 0.9rem; line-height: 1.6;"></textarea>
+            <div id="chapter-editor-modal-error" class="error-text" style="display:none; margin-top: var(--spacing-xs); flex-shrink: 0;"></div>
+            <div style="margin-top: var(--spacing-md); flex-shrink: 0; display: flex; justify-content: flex-end; gap: var(--spacing-sm);">
+                <button id="modal-chapter-save-btn" class="button button-primary">Save Changes</button>
+                <button id="modal-chapter-cancel-changes-btn" class="button button-secondary">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+<!-- Flowchart Generation Modal -->
+    <div id="flowchart-generation-modal" class="modal-overlay">
+        <div class="modal-content" style="width: 90vw; max-width: 1200px; height: 90vh; display: flex; flex-direction: column;">
+            <div class="content-header" style="margin-bottom: var(--spacing-md);">
+                <h2 class="card-title">Generate Plot Flowchart</h2>
+                <button id="close-flowchart-modal-btn" class="button button-secondary">&times; Close</button>
+            </div>
+            
+            <div id="flowchart-options" style="margin-bottom: var(--spacing-md);">
+                <div class="radio-item">
+                    <input type="radio" name="flowchart_type" id="fc-type-prebaked" value="prebaked" checked>
+                    <label for="fc-type-prebaked">Standard Plot Timeline (Recommended)</label>
+                </div>
+                <div class="radio-item">
+                    <input type="radio" name="flowchart_type" id="fc-type-custom" value="custom">
+                    <label for="fc-type-custom">Custom Flowchart (Describe below)</label>
+                </div>
+                <div id="flowchart-custom-prompt-container" class="form-group" style="display: none; margin-top: var(--spacing-sm);">
+                    <textarea id="flowchart-custom-prompt-input" class="form-textarea" rows="3" placeholder="e.g., 'Create a flowchart focusing on the villain's actions and motivations.' or 'Map out the key romantic interactions between Elara and Silas.'"></textarea>
+                </div>
+                <div class="model-selector-container form-group">
+                    <label for="flowchartModelSelector" class="form-label">Model:</label>
+                    <select id="flowchartModelSelector" class="form-input"></select>
+                </div>
+                <button id="submit-flowchart-generation-btn" class="button button-primary" style="margin-top: var(--spacing-md);">Generate</button>
+            </div>
+            <div id="flowchart-display-container" style="flex-grow: 1; overflow: auto; border: 1px solid var(--border-secondary); border-radius: var(--border-radius-sm); margin-top: var(--spacing-md);">
+                <!-- Flowchart will be rendered here -->
+            </div>
