@@ -23,3 +23,8 @@ Built around Google's Gemini AI models, the application functions as a stateless
 ---
 
 [View Project on GitHub](https://github.com/pskeough/authors-workshop)
+
+
+---
+
+[View Project on GitHub](https://github.com/pskeough/authors-workshop)
